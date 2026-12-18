@@ -68,6 +68,10 @@ function Block({ block }: { block: DescriptionBlock }) {
   )
 }
 
+/**
+ * Description riche du produit. Rendu sans titre : la section dépliable qui
+ * l'englobe porte déjà le titre « Description du produit ».
+ */
 export function RichDescription({ description, blocks }: {
   description?: string | null
   blocks?: DescriptionBlock[]
@@ -76,8 +80,6 @@ export function RichDescription({ description, blocks }: {
 
   return (
     <div className="max-w-3xl">
-      <h2 className="text-2xl font-bold text-ink mb-4">Description du produit</h2>
-
       {!hasBlocks && (
         <p className="text-base text-muted leading-relaxed whitespace-pre-line">
           {description || 'Aucune description disponible pour ce produit.'}

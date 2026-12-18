@@ -15,8 +15,8 @@ export function VariantSelector(props: TextVariant | VisualVariant) {
   if (props.type === 'visual') {
     if (props.colors.length === 0) return null
     return (
-      <div className="mb-5">
-        <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-2">{props.name}</p>
+      <div>
+        <p className="mb-1.5 text-[13px] text-muted">{props.name}</p>
         <div className="flex items-center gap-2">
           {props.colors.map((c, i) => (
             <button
@@ -36,9 +36,9 @@ export function VariantSelector(props: TextVariant | VisualVariant) {
 
   if (props.options.length === 0) return null
   return (
-    <div className="mb-5">
-      <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-2">
-        {props.name} : <span className="text-ink font-bold">{props.selected}</span>
+    <div>
+      <p className="mb-1.5 text-[13px] text-muted">
+        {props.name} : <span className="font-semibold text-ink">{props.selected}</span>
       </p>
       <div className="flex items-center gap-2 flex-wrap">
         {props.options.map(opt => (

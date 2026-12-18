@@ -1,54 +1,42 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { focusRing } from './ui'
 
 const VISIBLE_ROWS = 12
 
+/**
+ * Caractéristiques : tableau à deux colonnes, lignes zébrées, colonne libellé
+ * à 40 %. Le contenu est rendu sans titre : la section dépliable qui l'englobe
+ * porte déjà le titre « Caractéristiques ».
+ */
 export function SpecsTable({ specs }: { specs: { label: string; value: string }[] }) {
-  const [open, setOpen] = useState(true)
   const [expanded, setExpanded] = useState(false)
   const hasOverflow = specs.length > VISIBLE_ROWS
   const rows = expanded ? specs : specs.slice(0, VISIBLE_ROWS)
 
+  if (specs.length === 0) {
+    return <p className="text-sm text-muted">Aucune caractéristique renseignée pour ce produit.</p>
+  }
+
   return (
-    <div className="max-w-2xl">
-      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between mb-5">
-        <h2 className="text-2xl font-bold text-ink">Spécifications</h2>
-        {open ? <ChevronUp size={20} className="text-muted" /> : <ChevronDown size={20} className="text-muted" />}
-      </button>
+    <div>
+      <table className="w-full max-w-3xl text-left text-[14px]">
+        <caption className="sr-only">Caractéristiques du produit</caption>
+        <tbody>
+          {rows.map((s, i) => (
+            <tr key={`${s.label}-${i}`} className={i % 2 ? 'bg-surface' : 'bg-base'}>
+              <th scope="row" className="w-2/5 px-3 py-2 font-medium text-muted">{s.label}</th>
+              <td className="px-3 py-2 font-medium text-ink">{s.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
-      {open && (
-        specs.length === 0 ? (
-          <p className="text-muted text-sm">Aucune spécification disponible.</p>
-        ) : (
-          <div className="relative">
-            <dl className="rounded-xl border border-border overflow-hidden">
-              {rows.map((s, i) => (
-                <div
-                  key={i}
-                  className={`flex gap-4 px-4 py-4 ${i % 2 === 0 ? 'bg-surface' : 'bg-base'}`}
-                >
-                  <dt className="text-sm font-medium text-ink w-[180px] shrink-0">{s.label}</dt>
-                  <dd className="text-sm text-muted">{s.value}</dd>
-                </div>
-              ))}
-            </dl>
-
-            {hasOverflow && !expanded && (
-              <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-t from-surface to-transparent pointer-events-none" />
-            )}
-
-            {hasOverflow && (
-              <div className="flex justify-center mt-3">
-                <button
-                  onClick={() => setExpanded(e => !e)}
-                  className="px-4 py-2 rounded-full border border-border text-sm font-semibold text-ink hover:bg-base transition-colors flex items-center gap-1.5"
-                >
-                  {expanded ? <>Voir moins <ChevronUp size={14} /></> : <>Voir plus <ChevronDown size={14} /></>}
-                </button>
-              </div>
-            )}
-          </div>
-        )
+      {hasOverflow && (
+        <button type="button" onClick={() => setExpanded(e => !e)}
+          className={`mt-3 inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-base ${focusRing}`}>
+          {expanded ? <>Voir moins <ChevronUp size={14} aria-hidden="true" /></> : <>Voir plus <ChevronDown size={14} aria-hidden="true" /></>}
+        </button>
       )}
     </div>
   )

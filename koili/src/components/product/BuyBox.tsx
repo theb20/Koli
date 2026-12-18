@@ -1,18 +1,29 @@
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, ShoppingCart, Wrench, Zap } from 'lucide-react'
+import { BadgeCheck, Check, Headphones, RotateCcw, ShieldCheck, ShoppingCart, Truck, Wrench, Zap } from 'lucide-react'
 import { fmt, disc, type Product } from './types'
 import { VariantSelector } from './VariantSelector'
 import { QuantitySelector } from './QuantitySelector'
 import { DeliveryCard } from './DeliveryCard'
-import { PromiseAccordion } from './PromiseAccordion'
-import { PaymentMethods } from './PaymentMethods'
+import { PaymentMethods, METHOD_LABELS } from './PaymentMethods'
+import { StockBadge } from './StockBadge'
 import { useSiteSettings } from '../../hooks/useSiteSettings'
+import { btnDark, btnPrimary, linkQuiet, rule, softBox } from './ui'
 
-const BADGE_COPY: Record<string, string> = {
-  sale: 'Offre de bienvenue',
-  hot: 'Outlet',
-}
+/** Réassurances : uniquement des engagements déjà tenus ailleurs sur le site. */
+const PROMISES = [
+  { Icon: Truck,       title: 'Livraison',        text: "Abidjan et toutes les villes de Côte d'Ivoire" },
+  { Icon: RotateCcw,   title: 'Retours simples',  text: 'Sous 14 jours, conditions détaillées dans nos CGV' },
+  { Icon: ShieldCheck, title: 'Paiement sécurisé', text: 'Mobile Money et carte bancaire, via notre prestataire agréé' },
+  { Icon: BadgeCheck,  title: 'Garantie constructeur', text: 'Durée et pièces couvertes précisées par le vendeur' },
+  { Icon: Headphones,  title: 'Support dédié',    text: 'Conseil par WhatsApp et téléphone' },
+]
 
+/**
+ * Colonne d'achat : prix, montants, déclinaisons, disponibilité, quantité,
+ * commande, livraison et réassurances. L'ordre et les métriques suivent le
+ * design de référence ; les couleurs restent celles de koili.
+ */
 export function BuyBox({
   product, qty, setQty, color, setColor, variantId, setVariantId, withAssistance, setWithAssistance,
   addedCart, onAddCart, onBuyNow,
@@ -30,131 +41,148 @@ export function BuyBox({
   onAddCart: () => void
   onBuyNow: () => void
 }) {
+  const settings = useSiteSettings()
   const variant = product.variants?.find(v => v.id === variantId)
   const price = variant?.price ?? product.price
   const stock = variant ? variant.stock : product.stock
   const outOfStock = stock !== null && stock === 0
-  // Le prix barré/remise ne porte que sur le produit de base — pas de garantie
-  // qu'il s'applique telle quelle à chaque variante, donc masqué dès qu'une
+
+  // Le prix barré ne porte que sur le produit de base : masqué dès qu'une
   // variante est sélectionnée plutôt que d'afficher un pourcentage trompeur.
-  const d = !variant && product.oldPrice ? disc(product.price, product.oldPrice) : 0
-  const promoLabel = product.badge ? BADGE_COPY[product.badge] : null
-  const settings = useSiteSettings()
+  const showOldPrice = !variant && !!product.oldPrice
+  const d = showOldPrice ? disc(product.price, product.oldPrice!) : 0
+
+  const assistance = withAssistance && product.assistancePrice != null ? product.assistancePrice : 0
+  const total = price * qty + assistance
 
   return (
     <div className="flex flex-col">
-      {promoLabel && (
-        <p className="text-sm font-bold text-deal mb-1.5">{promoLabel}</p>
+      {/* Prix. La TVA n'est pas suivie au catalogue : aucun montant hors taxes n'est annoncé. */}
+      <p className="text-[32px] font-bold leading-none text-ink sm:text-[36px]">{fmt(price)}</p>
+
+      {showOldPrice ? (
+        <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
+          <span className="text-muted line-through">{fmt(product.oldPrice!)}</span>
+          <span className="font-semibold text-deal">−{d} % de réduction</span>
+        </p>
+      ) : (
+        <p className="mt-1.5 text-[13px] text-muted">Prix unitaire, toutes taxes comprises.</p>
       )}
 
-      <div className="flex items-end gap-3 mb-1">
-        <p className="text-4xl font-extrabold leading-none text-deal">
-          {price.toLocaleString('fr-FR')}
-          <span className="text-lg font-semibold ml-1">FCFA</span>
+      {/* Montants et moyens de paiement acceptés. */}
+      <div className={`${softBox} mt-4`}>
+        <dl className="space-y-1 text-[13px]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Sous-total ({qty} × {fmt(price)})</dt>
+            <dd className="font-semibold text-ink">{fmt(price * qty)}</dd>
+          </div>
+          {assistance > 0 && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Assistance technique</dt>
+              <dd className="font-semibold text-ink">+{fmt(assistance)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Total</dt>
+            <dd className="font-semibold text-ink">{fmt(total)}</dd>
+          </div>
+        </dl>
+        <p className={`${rule} mt-2 pt-2 text-[12.5px] text-muted`}>
+          Payable par {METHOD_LABELS(settings.codEnabled).join(', ')}. Frais de livraison calculés à la commande.
         </p>
       </div>
-      {!variant && product.oldPrice && (
-        <div className="flex items-center gap-2 mb-5">
-          <span className="text-sm text-muted line-through">{fmt(product.oldPrice)}</span>
-          <span className="text-sm font-semibold text-deal">-{d}% de réduction</span>
-        </div>
-      )}
-      {(variant || !product.oldPrice) && <div className="mb-5" />}
-
-      <div className="h-px bg-border mb-5" />
 
       {product.colors && product.colors.length > 0 && (
-        <VariantSelector
-          type="visual"
-          name="Couleur"
-          colors={product.colors}
-          selected={color}
-          onSelect={setColor}
-        />
+        <div className="mt-4">
+          <VariantSelector type="visual" name="Couleur" colors={product.colors} selected={color} onSelect={setColor} />
+        </div>
       )}
 
       {product.variants && product.variants.length > 0 && (
-        <VariantSelector
-          type="text"
-          name="Variante"
-          selected={variant?.name ?? ''}
-          options={product.variants.map(v => ({ label: v.name, available: v.stock > 0 }))}
-          onSelect={label => {
-            const match = product.variants!.find(v => v.name === label)
-            if (match) setVariantId(match.id)
-          }}
-        />
+        <div className="mt-4">
+          <VariantSelector
+            type="text"
+            name="Variante"
+            selected={variant?.name ?? ''}
+            options={product.variants.map(v => ({ label: v.name, available: v.stock > 0 }))}
+            onSelect={label => {
+              const match = product.variants!.find(v => v.name === label)
+              if (match) setVariantId(match.id)
+            }}
+          />
+        </div>
       )}
 
-      <div className="flex items-center gap-4 mb-5">
-        <span className="text-xs font-semibold text-muted uppercase tracking-wider">Quantité</span>
+      <div className="mt-4"><StockBadge stock={stock} /></div>
+
+      <div className="mt-3">
+        <p className="mb-1 text-[13px] font-medium text-muted">Quantité</p>
         <QuantitySelector qty={qty} max={stock ?? 99} onChange={setQty} />
-        {stock !== null && stock > 0 && stock <= 10 && (
-          <p className="text-xs font-semibold text-deal">Plus que {stock} en stock</p>
-        )}
       </div>
 
       {product.assistancePrice != null && (
-        <label className="mb-5 flex items-start gap-3 p-3 rounded-xl border border-border cursor-pointer hover:border-muted transition-colors">
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:border-muted">
           <input type="checkbox" checked={withAssistance}
             onChange={e => setWithAssistance(e.target.checked)}
-            className="mt-0.5 w-4 h-4 accent-ink shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-              <Wrench size={14} /> Assistance technique
-            </p>
-            <p className="text-xs text-muted mt-0.5">Service d'assistance technique pour ce produit</p>
-          </div>
-          <span className="text-sm font-bold text-ink shrink-0">
-            +{product.assistancePrice.toLocaleString('fr-FR')} FCFA
+            className="mt-0.5 h-4 w-4 shrink-0 accent-ink" />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              <Wrench size={14} aria-hidden="true" /> Assistance technique
+            </span>
+            <span className="mt-0.5 block text-[12.5px] text-muted">Service d'assistance technique pour ce produit</span>
           </span>
+          <span className="shrink-0 text-[13px] font-bold text-ink">+{fmt(product.assistancePrice)}</span>
         </label>
       )}
 
-      <div className="grid grid-cols-2 gap-3 mb-6">
-        <button
-          onClick={onBuyNow}
-          disabled={outOfStock}
-          className={`h-12 rounded flex items-center justify-center gap-2 text-[18px] font-bold text-white transition-colors ${
-            outOfStock ? 'bg-border cursor-not-allowed' : 'bg-deal hover:brightness-95'
-          }`}
-        >
-          {outOfStock ? 'Me prévenir' : <><Zap size={16} /> Acheter</>}
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        <button type="button" onClick={onBuyNow} disabled={outOfStock} className={btnPrimary}>
+          {outOfStock ? 'Indisponible' : <><Zap size={16} aria-hidden="true" /> Commander maintenant</>}
         </button>
-
-        <motion.button
-          onClick={onAddCart}
-          disabled={outOfStock}
-          whileTap={{ scale: 0.98 }}
-          className={`h-12 rounded flex items-center justify-center gap-2 text-[18px] font-bold text-white transition-colors ${
-            outOfStock ? 'bg-border cursor-not-allowed' : 'bg-ink hover:brightness-110'
-          }`}
-        >
+        <motion.button type="button" onClick={onAddCart} disabled={outOfStock} whileTap={{ scale: 0.98 }} className={btnDark}>
           <AnimatePresence mode="wait" initial={false}>
             {addedCart ? (
-              <motion.span key="check" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-2">
-                <Check size={16} strokeWidth={2.5} /> Ajouté !
+              <motion.span key="check" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
+                className="flex items-center gap-2">
+                <Check size={16} strokeWidth={2.5} aria-hidden="true" /> Ajouté !
               </motion.span>
             ) : (
-              <motion.span key="cart" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-2">
-                <ShoppingCart size={16} /> Ajouter
+              <motion.span key="cart" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                className="flex items-center gap-2">
+                <ShoppingCart size={17} aria-hidden="true" /> Ajouter au panier
               </motion.span>
             )}
           </AnimatePresence>
         </motion.button>
       </div>
 
-      <div className="h-px bg-border mb-5" />
+      <p className="mt-2.5">
+        <Link to="/demande" className={linkQuiet}>Besoin d'un volume important ? Faire une demande</Link>
+      </p>
 
       <DeliveryCard sellerName={product.store?.name} />
 
-      <div className="h-px bg-border my-5" />
+      <Reassurance codEnabled={settings.codEnabled} />
+    </div>
+  )
+}
 
-      <PromiseAccordion />
-
-      <div className="h-px bg-border my-5" />
-
-      <PaymentMethods codEnabled={settings.codEnabled} />
+/** Réassurances compactes, puis les logos des moyens de paiement. */
+function Reassurance({ codEnabled }: { codEnabled?: boolean }) {
+  return (
+    <div className={`${rule} mt-5 pt-4`}>
+      <ul className="space-y-2">
+        {PROMISES.map(({ Icon, title, text }) => (
+          <li key={title} className="flex gap-2.5 text-[13px] leading-snug">
+            <Icon size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold text-ink">{title}</strong>
+              <span className="text-muted"> — {text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4"><PaymentMethods codEnabled={codEnabled} /></div>
     </div>
   )
 }

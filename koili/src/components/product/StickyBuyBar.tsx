@@ -1,7 +1,12 @@
-import { AnimatePresence, motion } from 'motion/react'
 import { ShoppingCart, Zap } from 'lucide-react'
 import { fmt, type Product } from './types'
+import { btnDark, btnPrimary } from './ui'
 
+/**
+ * Barre d'achat fixe : elle glisse depuis le bas dès que le bloc d'achat sort
+ * de l'écran par le haut. Sur mobile, seuls le prix et le bouton principal
+ * restent visibles.
+ */
 export function StickyBuyBar({ product, visible, variantLabel, price, stock, onAddCart, onBuyNow }: {
   product: Product
   visible: boolean
@@ -12,50 +17,42 @@ export function StickyBuyBar({ product, visible, variantLabel, price, stock, onA
   onBuyNow: () => void
 }) {
   const outOfStock = stock !== null && stock === 0
+  const tab = visible ? 0 : -1
+  const subtitle = [product.brand, variantLabel].filter(Boolean).join(' · ')
 
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          initial={{ y: 80, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 80, opacity: 0 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-border shadow-[0_-4px_12px_rgba(0,0,0,0.06)]"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 h-20 flex items-center gap-4">
-            <img
-              src={product.thumbnails[0]}
-              alt={product.name}
-              className="hidden sm:block w-16 h-16 rounded object-cover shrink-0"
-            />
-            <div className="hidden sm:block flex-1 min-w-0">
-              <p className="text-sm font-bold text-ink truncate">{product.name}</p>
-              {variantLabel && <p className="text-xs text-muted">{variantLabel}</p>}
-            </div>
+    <div aria-hidden={!visible}
+      className={`fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        visible ? 'translate-y-0' : 'pointer-events-none translate-y-full'
+      }`}>
+      <div className="mx-auto flex w-full max-w-[1230px] items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-12">
+        <span className="hidden h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-base sm:flex">
+          <img src={product.thumbnails[0]} alt="" className="h-full w-full object-contain p-1" />
+        </span>
 
-            <p className="text-xl font-bold text-ink sm:hidden flex-1">{fmt(price)}</p>
-            <p className="hidden sm:block text-xl font-bold text-ink shrink-0">{fmt(price)}</p>
+        <span className="hidden min-w-0 flex-1 sm:block">
+          <span className="block truncate text-[14px] font-semibold text-ink">{product.name}</span>
+          {subtitle && <span className="block truncate text-[12.5px] text-muted">{subtitle}</span>}
+        </span>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={onAddCart}
-                disabled={outOfStock}
-                className="h-11 px-4 rounded flex items-center gap-2 text-sm font-bold text-white bg-ink disabled:bg-border disabled:text-muted transition-colors"
-              >
-                <ShoppingCart size={15} /> <span className="hidden sm:inline">Ajouter</span>
-              </button>
-              <button
-                onClick={onBuyNow}
-                disabled={outOfStock}
-                className="h-11 px-4 rounded flex items-center gap-2 text-sm font-bold text-white bg-deal disabled:bg-border disabled:text-muted transition-colors"
-              >
-                <Zap size={15} /> <span className="hidden sm:inline">Acheter</span>
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        <span className="shrink-0 sm:text-right">
+          <span className="block whitespace-nowrap text-[17px] font-bold text-ink">{fmt(price)}</span>
+        </span>
+
+        <span className="ml-auto flex min-w-0 flex-1 shrink-0 items-center gap-2 sm:ml-0 sm:flex-none">
+          <button type="button" onClick={onBuyNow} disabled={outOfStock || !visible} tabIndex={tab}
+            className={`${btnPrimary} h-11 w-full whitespace-nowrap px-4 text-[14px] sm:w-auto`}>
+            <Zap size={15} aria-hidden="true" /> Commander
+          </button>
+          {/* Sur mobile, seul le bouton principal reste : l'enveloppe masque le second. */}
+          <span className="hidden sm:block">
+            <button type="button" onClick={onAddCart} disabled={outOfStock || !visible} tabIndex={tab}
+              className={`${btnDark} h-11 w-auto whitespace-nowrap px-4 text-[14px]`}>
+              <ShoppingCart size={16} aria-hidden="true" /> Ajouter au panier
+            </button>
+          </span>
+        </span>
+      </div>
+    </div>
   )
 }

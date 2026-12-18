@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { ArrowLeft, Loader2 } from 'lucide-react'
 import { PageMeta } from '../components/seo/PageMeta'
 import { useCart } from '../contexts/CartContext'
 import { useAuth } from '../contexts/AuthContext'
@@ -10,29 +9,14 @@ import {
   fetchProduct, fetchProducts, fetchReviews,
   mapApiProduct, toggleWishlist,
 } from '../lib/api'
-import { mapReview, type Product } from '../components/product/types'
-import { Breadcrumb } from '../components/product/Breadcrumb'
+import { fmt, mapReview, type Product } from '../components/product/types'
 import { ProductHeader } from '../components/product/ProductHeader'
 import { MediaGallery } from '../components/product/MediaGallery'
 import { BuyBox } from '../components/product/BuyBox'
 import { ProductCarousel } from '../components/product/ProductCarousel'
-import { SectionTabs, type SectionTab } from '../components/product/SectionTabs'
-import { RichDescription } from '../components/product/RichDescription'
-import { ImportantInfo } from '../components/product/ImportantInfo'
-import { SpecsTable } from '../components/product/SpecsTable'
-import { ReviewSummary } from '../components/product/ReviewSummary'
-import { ReviewItem } from '../components/product/ReviewItem'
-import { ReviewForm } from '../components/product/ReviewForm'
-import { QnA } from '../components/product/QnA'
+import { ProductSections } from '../components/product/ProductSections'
 import { StickyBuyBar } from '../components/product/StickyBuyBar'
 import { FloatingActions } from '../components/product/FloatingActions'
-
-const SECTION_TABS: SectionTab[] = [
-  { id: 'description', label: 'Description du produit' },
-  { id: 'informations', label: 'Informations importantes' },
-  { id: 'specifications', label: 'Spécifications' },
-  { id: 'avis', label: 'Avis' },
-]
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>()
@@ -92,11 +76,13 @@ export default function ProductPage() {
   const [addedCart, setAddedCart] = useState(false)
   const [color, setColor]         = useState(0)
   const [variantId, setVariantId] = useState<number | null>(null)
-  const [reviewFilter, setReviewFilter] = useState<number | null>(null)
-  const [showReviewForm, setShowReviewForm] = useState(false)
   const [stickyVisible, setStickyVisible] = useState(false)
-  const reviewRef  = useRef<HTMLDivElement>(null)
-  const heroEndRef = useRef<HTMLDivElement>(null)
+  // Jeton envoyé aux sections : le lien « N avis » de l'en-tête déplie la
+  // section Avis et y amène le lecteur.
+  const [openReviews, setOpenReviews] = useState<{ at: number } | null>(null)
+  // Observe le bloc d'achat lui-même : la barre collante apparaît dès qu'il
+  // sort de l'écran par le haut.
+  const heroRef = useRef<HTMLElement>(null)
 
   useEffect(() => { setWished(inWishlist) }, [inWishlist])
 
@@ -108,7 +94,7 @@ export default function ProductPage() {
   }, [product?.variants])
 
   useEffect(() => {
-    const el = heroEndRef.current
+    const el = heroRef.current
     if (!el) return
     const observer = new IntersectionObserver(
       ([entry]) => setStickyVisible(!entry.isIntersecting && entry.boundingClientRect.top < 0),
@@ -119,23 +105,38 @@ export default function ProductPage() {
   }, [product?.id])
 
   if (isLoading) {
+    // Hauteur réservée : sans elle, le pied de page s'affiche puis est repoussé
+    // par la fiche une fois chargée (saut de mise en page).
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={32} className="animate-spin text-border" />
+      <div role="status" className="min-h-[120vh] bg-surface px-4 py-10 sm:px-6 lg:px-12">
+        <div className="mx-auto max-w-[1230px] animate-pulse">
+          <div className="h-3 w-64 rounded bg-base" />
+          <div className="mt-6 h-7 w-3/4 max-w-xl rounded bg-base" />
+          <div className="mt-8 grid gap-8 lg:grid-cols-2">
+            <div className="aspect-square rounded-2xl bg-base" />
+            <div className="space-y-4">
+              <div className="h-10 w-48 rounded bg-base" />
+              <div className="h-24 rounded-lg bg-base" />
+              <div className="h-12 rounded-md bg-base" />
+            </div>
+          </div>
+        </div>
+        <span className="sr-only">Chargement…</span>
       </div>
     )
   }
 
   if (isError || !product) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-4">
-        <p className="text-6xl">😕</p>
-        <p className="text-xl text-ink">Produit introuvable</p>
-        <p className="text-muted text-sm">Ce produit n'existe pas ou a été retiré.</p>
-        <button onClick={() => navigate('/catalogue')}
-          className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ink text-white text-sm font-semibold hover:bg-ink/90 transition">
-          <ArrowLeft size={15} /> Retour au catalogue
-        </button>
+      <div className="flex min-h-[60vh] items-center justify-center bg-surface px-4">
+        <div className="max-w-lg rounded-lg bg-surface p-10 text-center">
+          <h1 className="text-[32px] font-bold text-ink">Produit introuvable</h1>
+          <p className="mt-2 text-sm text-muted">Ce produit n'existe pas ou a été retiré du catalogue.</p>
+          <button onClick={() => navigate('/catalogue')}
+            className="mt-6 inline-flex h-12 items-center gap-2 rounded-md bg-deal px-5 text-[15px] font-bold text-white transition hover:brightness-95">
+            Parcourir le catalogue <span aria-hidden="true">→</span>
+          </button>
+        </div>
       </div>
     )
   }
@@ -186,12 +187,13 @@ export default function ProductPage() {
     }, 1)
   }
 
-  const scrollToReviews = () => {
-    reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  const openReviewsSection = () => setOpenReviews({ at: Date.now() })
 
-  const filteredReviews = reviewFilter ? reviews.filter(r => r.rating === reviewFilter) : reviews
   const variantLabel = selectedVariant?.name ?? product.colors?.[color]
+  const displayPrice = selectedVariant?.price ?? product.price
+  // Message de partage : nom, prix et invitation à commander — rien de plus que
+  // ce que la fiche affiche déjà.
+  const shareText = `Ça pourrait vous intéresser : ${product.name}, ${fmt(displayPrice)}. Commandez-le en quelques clics 👇`
 
   return (
     <>
@@ -238,32 +240,23 @@ export default function ProductPage() {
         ]}
       />
 
-      <FloatingActions onReviewsClick={scrollToReviews} />
+      <FloatingActions onReviewsClick={openReviewsSection} />
 
-      <div className="bg-surface min-h-screen">
-        <div className="max-w-[1230px] mx-auto px-4 sm:px-6 lg:px-12">
+      <div className="min-h-screen bg-surface pb-24">
+        <div className="mx-auto max-w-[1230px] px-4 sm:px-6 lg:px-12">
 
-          {/* ── Section 1 : fil d'Ariane + partage ── */}
-          <div className="pt-6 pb-4">
-            <Breadcrumb
-              items={[
-                { label: 'Accueil', to: '/' },
-                { label: 'Catalogue', to: '/catalogue' },
-                { label: product.category, to: `/catalogue?cat=${product.category}` },
-                { label: product.name },
-              ]}
+          {/* ── 1. En-tête : fil d'Ariane, partage, marque, titre, repères, note ── */}
+          <div className="pt-6">
+            <ProductHeader
+              product={product}
               shareUrl={window.location.href}
-              shareTitle={product.name}
+              shareText={shareText}
+              onReviewsClick={openReviewsSection}
             />
           </div>
 
-          <div className="h-px bg-border mb-6" />
-
-          {/* ── Section 2 : en-tête produit ── */}
-          <ProductHeader product={product} onReviewsClick={scrollToReviews} />
-
-          {/* ── Section 3 : galerie + buy box ── */}
-          <div className="grid lg:grid-cols-2 gap-8 xl:gap-14 mt-8">
+          {/* ── 2. Deux colonnes égales : galerie à gauche, achat à droite ── */}
+          <div className="mt-6 grid items-start gap-8 lg:grid-cols-2">
             <motion.div
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -277,7 +270,10 @@ export default function ProductPage() {
               />
             </motion.div>
 
-            <motion.div
+            <motion.section
+              ref={heroRef}
+              aria-label="Prix et commande"
+              className="min-w-0"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.05 }}
@@ -296,99 +292,42 @@ export default function ProductPage() {
                 onAddCart={handleAddCart}
                 onBuyNow={handleBuyNow}
               />
-            </motion.div>
+            </motion.section>
           </div>
-          <div ref={heroEndRef} />
-        </div>
 
-        {/* ── Section 4 : fréquemment achetés ensemble ── */}
-        {related.length > 0 && (
-          <div className="border-t border-border mt-12">
-            <div className="max-w-[1230px] mx-auto px-4 sm:px-6 lg:px-12 py-12">
+          {/* ── 3. Produits associés ── */}
+          {related.length > 0 && (
+            <div className="mt-10">
               <ProductCarousel
-                title="Fréquemment achetés ensemble"
+                title="Produits associés"
                 products={related}
                 onQuickAdd={handleQuickAdd}
                 seeAllTo={`/catalogue?cat=${product.category}`}
               />
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ── Section 5 : contenu produit ── */}
-        <div className="border-t border-border" ref={reviewRef}>
-          <div className="max-w-[1230px] mx-auto px-4 sm:px-6 lg:px-12">
-            <SectionTabs tabs={SECTION_TABS} />
+          {/* ── 4. Sections détaillées, dépliables ── */}
+          <ProductSections
+            product={product}
+            reviews={reviews}
+            openReviews={openReviews}
+            storeProductsAnchor={fromStore.length > 0}
+          />
 
-            <div id="description" className="py-10 border-b border-border">
-              <RichDescription description={product.description} blocks={product.descriptionBlocks} />
-            </div>
-
-            <div id="informations" className="py-10 border-b border-border">
-              <ImportantInfo />
-            </div>
-
-            <div id="specifications" className="py-10 border-b border-border">
-              <SpecsTable specs={product.specs ?? []} />
-            </div>
-
-            <div id="avis" className="py-10">
-              <div className="max-w-3xl">
-                <h2 className="text-2xl font-bold text-ink mb-5">Avis ({product.reviews.toLocaleString('fr-FR')})</h2>
-
-                <ReviewSummary reviews={reviews} activeFilter={reviewFilter} onFilter={setReviewFilter} />
-
-                <div className="mb-8">
-                  <button
-                    onClick={() => setShowReviewForm(f => !f)}
-                    className="text-sm font-semibold text-ink underline underline-offset-2"
-                  >
-                    Laisser un avis
-                  </button>
-                  {showReviewForm && (
-                    <div className="mt-5 p-6 rounded-xl border border-border bg-surface">
-                      <ReviewForm productId={product.id} onSubmit={() => setShowReviewForm(false)} />
-                    </div>
-                  )}
-                </div>
-
-                {filteredReviews.length === 0 ? (
-                  <div className="text-center py-12 text-muted">
-                    <p className="text-sm">
-                      {reviewFilter ? 'Aucun avis avec cette note.' : "Aucun avis pour l'instant. Soyez le premier !"}
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    {filteredReviews.map(r => <ReviewItem key={r.id} review={r} />)}
-                  </div>
-                )}
-              </div>
-
-              <div className="max-w-3xl mt-10">
-                <QnA />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Choix du magasin : autres produits du même vendeur ── */}
-        {fromStore.length > 0 && (
-          <div className="border-t border-border">
-            <div className="max-w-[1230px] mx-auto px-4 sm:px-6 lg:px-12 py-12">
+          {/* ── 5. Autres produits du même vendeur ── */}
+          {fromStore.length > 0 && (
+            <div id="boutique-produits" className="mt-12 scroll-mt-24">
               <ProductCarousel
                 title={`Choix de la boutique ${product.store?.name ?? ''}`}
                 products={fromStore}
                 onQuickAdd={handleQuickAdd}
               />
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ── Section 6 : recommandé pour vous ── */}
-        {recommended.length > 0 && (
-          <div className="border-t border-border">
-            <div className="max-w-[1230px] mx-auto px-4 sm:px-6 lg:px-12 py-12">
+          {recommended.length > 0 && (
+            <div className="mt-12">
               <ProductCarousel
                 title="Recommandé pour vous"
                 products={recommended}
@@ -396,16 +335,16 @@ export default function ProductPage() {
                 seeAllTo="/catalogue"
               />
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* ── Section 7 : barre d'achat sticky ── */}
+      {/* ── 6. Barre d'achat collante ── */}
       <StickyBuyBar
         product={product}
         visible={stickyVisible}
         variantLabel={variantLabel}
-        price={selectedVariant?.price ?? product.price}
+        price={displayPrice}
         stock={(selectedVariant ? selectedVariant.stock : product.stock) ?? null}
         onAddCart={handleAddCart}
         onBuyNow={handleBuyNow}

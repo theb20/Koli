@@ -10,26 +10,32 @@ const METHODS = [
   { label: 'MTN MoMo', bg: '#FFCC00', fg: '#111111', img: '/icons/mtn.png' },
 ]
 
+/** Libellés des moyens de paiement, pour les phrases du type « Payable par … ». */
+export function METHOD_LABELS(codEnabled?: boolean): string[] {
+  return [...METHODS.map(m => m.label), 'carte bancaire', ...(codEnabled ? ['paiement à la livraison'] : [])]
+}
+
 export function PaymentMethods({ codEnabled }: { codEnabled?: boolean }) {
   return (
     <div>
-      <p className="text-sm font-bold text-ink mb-2.5">Nous acceptons</p>
-      <div className="flex items-center gap-2 flex-wrap">
+      <p className="mb-2 text-[12.5px] text-muted">Moyens de paiement acceptés</p>
+      <div className="flex flex-wrap items-center gap-2">
         {METHODS.map(m => (
           <span
             key={m.label}
-            className="h-6 px-2 rounded border border-border flex items-center text-[11px] font-semibold"
+            title={m.label}
+            className="flex h-6 items-center rounded border border-border px-2 text-[11px] font-semibold"
             style={{ background: m.bg, color: m.fg }}
           >
             <img src={m.img} alt={m.label} className="h-4" />
           </span>
         ))}
-        <span className="h-6 px-2 rounded border border-border flex items-center gap-1 text-[11px] font-semibold text-ink bg-surface">
-          <img src="/icons/cd.png" alt="cb" className="h-4" />
+        <span title="Carte bancaire" className="flex h-6 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-semibold text-ink">
+          <img src="/icons/cd.png" alt="Carte bancaire" className="h-4" />
         </span>
         {codEnabled && (
-          <span className="h-6 px-2 rounded border border-border flex items-center gap-1 text-[11px] font-semibold text-ink bg-surface">
-            <img src="/icons/cod.png" alt="cod" className="h-4" />
+          <span title="Paiement à la livraison" className="flex h-6 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-semibold text-ink">
+            <img src="/icons/cod.png" alt="Paiement à la livraison" className="h-4" />
           </span>
         )}
       </div>

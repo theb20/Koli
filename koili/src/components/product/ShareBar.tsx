@@ -1,4 +1,5 @@
 import { Mail } from 'lucide-react'
+import { focusRing } from './ui'
 
 function WhatsAppIcon(props: { size?: number }) {
   return (
@@ -25,27 +26,32 @@ function XIcon(props: { size?: number }) {
   )
 }
 
-export function ShareBar({ url, title }: { url: string; title: string }) {
+export function ShareBar({ url, title, text }: { url: string; title: string; text?: string }) {
+  const enc = encodeURIComponent
+  // Message pré-rempli : nom, prix et invitation à commander — rien d'autre que
+  // ce que la fiche affiche déjà. `title` reste le nom seul (objet de l'e-mail).
+  const message = `${text || title}\n${url}`
+
   const links = [
-    { label: 'WhatsApp', Icon: WhatsAppIcon, href: `https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}` },
-    { label: 'Facebook', Icon: FacebookIcon, href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}` },
-    { label: 'E-mail', Icon: Mail, href: `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(url)}` },
-    { label: 'X', Icon: XIcon, href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}` },
+    { label: 'WhatsApp', Icon: WhatsAppIcon, size: 17, href: `https://wa.me/?text=${enc(message)}` },
+    { label: 'Facebook', Icon: FacebookIcon, size: 15, href: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}` },
+    { label: 'e-mail',   Icon: Mail,         size: 17, href: `mailto:?subject=${enc(title)}&body=${enc(message)}` },
+    { label: 'X',        Icon: XIcon,        size: 18, href: `https://twitter.com/intent/tweet?text=${enc(title)}&url=${enc(url)}` },
   ]
 
   return (
-    <div className="flex items-center gap-2.5 shrink-0">
-      <span className="text-xs text-muted hidden sm:inline">Partager</span>
-      {links.map(({ label, Icon, href }) => (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <span className="mr-1 text-[13px] text-muted">Partager</span>
+      {links.map(({ label, Icon, size, href }) => (
         <a
           key={label}
           href={href}
-          target="_blank"
+          target={href.startsWith('mailto:') ? undefined : '_blank'}
           rel="noopener noreferrer"
           aria-label={`Partager sur ${label}`}
-          className="w-7 h-7 rounded-full border border-border flex items-center justify-center text-muted hover:text-ink hover:border-ink transition-colors"
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-ink transition-colors hover:bg-base ${focusRing}`}
         >
-          <Icon size={13} />
+          <Icon size={size} aria-hidden="true" />
         </a>
       ))}
     </div>

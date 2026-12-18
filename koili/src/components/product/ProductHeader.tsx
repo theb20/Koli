@@ -1,69 +1,90 @@
 import { Link } from 'react-router-dom'
-import { Star, Info } from 'lucide-react'
+import { Info, Star, Store } from 'lucide-react'
 import type { Product } from './types'
+import { BADGE_LABEL, BADGE_STYLE } from './types'
+import { badgeSoft, focusRing } from './ui'
+import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb'
 
-export function ProductHeader({ product, onReviewsClick }: {
+/**
+ * En-tête pleine largeur de la fiche : fil d'Ariane et partage sur une ligne,
+ * marque, titre sur deux lignes maximum, repères, puis note et avis.
+ * Chaque ligne disparaît quand sa donnée est absente — aucun libellé vide.
+ */
+export function ProductHeader({ product, shareUrl, shareText, onReviewsClick }: {
   product: Product
+  shareUrl: string
+  /** Message de partage pré-rempli (nom, prix, invitation à commander). */
+  shareText: string
   onReviewsClick: () => void
 }) {
-  const showBestSeller = product.badge === 'hot' || product.badge === 'top'
+  const crumbs: BreadcrumbItem[] = [
+    { label: 'Accueil', to: '/' },
+    { label: 'Catalogue', to: '/catalogue' },
+    { label: product.category, to: `/catalogue?cat=${product.category}` },
+    { label: product.name },
+  ]
 
   return (
-    <div>
-      <Link
-        to={`/catalogue?cat=${product.category}`}
-        className="text-sm font-bold text-ink uppercase tracking-wide hover:text-brand transition-colors"
-      >
-        {product.brand}
-      </Link>
+    <header className="border-b border-border pb-4">
+      <Breadcrumb items={crumbs} shareUrl={shareUrl} shareTitle={product.name} shareText={shareText} />
 
-      <h1 className="mt-2 text-2xl sm:text-[26px] font-bold text-ink leading-snug">
+      {product.brand && (
+        <p className="mt-5 flex flex-wrap items-center gap-2 text-[14px]">
+          <span className="font-semibold text-ink">{product.brand}</span>
+          {product.store?.name && (
+            <a href="#boutique" className={`inline-flex items-center gap-1 text-brand-dark underline-offset-2 hover:underline ${focusRing}`}>
+              <Store size={14} aria-hidden="true" /> Afficher la boutique
+            </a>
+          )}
+        </p>
+      )}
+
+      <h1 className="mt-2 line-clamp-2 text-[24px] font-bold leading-snug text-ink sm:text-[28px]">
         {product.name}
       </h1>
 
-      {showBestSeller && (
-        <div className="mt-2.5 flex items-center gap-2 text-sm">
-          <span className="px-2.5 py-1 rounded-full bg-base text-ink font-semibold text-xs">
-            Meilleures ventes
+      {/* Repères : uniquement ce que le catalogue renseigne réellement. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {product.badge && BADGE_LABEL[product.badge] && (
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-bold ${BADGE_STYLE[product.badge]}`}>
+            {BADGE_LABEL[product.badge]}
           </span>
-          <span className="text-muted text-xs">
-            dans{' '}
-            <Link to={`/catalogue?cat=${product.category}`} className="underline underline-offset-2 hover:text-ink">
-              {product.category}
-            </Link>
-          </span>
-        </div>
-      )}
-
-      <div className="mt-3 flex items-center gap-2.5 text-sm flex-wrap">
-        <div className="flex items-center gap-0.5">
-          {[1, 2, 3, 4, 5].map(i => (
-            <Star key={i} size={14}
-              className={i <= Math.round(product.rating) ? 'text-rating fill-rating' : 'text-border fill-border'}
-            />
-          ))}
-        </div>
-        <span className="text-ink font-medium">{product.rating.toFixed(1)}</span>
-        <button
-          onClick={onReviewsClick}
-          className="underline underline-offset-2 text-muted hover:text-ink transition-colors"
-        >
-          ({product.reviews.toLocaleString('fr-FR')} avis)
-        </button>
-        <span title="Note moyenne calculée sur les avis clients vérifiés">
-          <Info size={13} className="text-muted" />
-        </span>
-
-        {product.sold > 0 && (
-          <>
-            <span className="w-px h-3.5 bg-border" />
-            <span className="text-muted">{product.sold.toLocaleString('fr-FR')}+ vendu(s)</span>
-            <span title="Nombre total d'unités vendues sur la plateforme">
-              <Info size={13} className="text-muted" />
-            </span>
-          </>
+        )}
+        {product.isNew && !product.badge && <span className={badgeSoft}>Nouveauté</span>}
+        {product.category && (
+          <Link to={`/catalogue?cat=${product.category}`} className={`${badgeSoft} hover:bg-border ${focusRing}`}>
+            {product.category}
+          </Link>
         )}
       </div>
-    </div>
+
+      {/* Note : affichée seulement s'il existe des avis. */}
+      {product.reviews > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+          <span className="flex items-center gap-0.5" role="img" aria-label={`Note : ${product.rating} sur 5`}>
+            {[1, 2, 3, 4, 5].map(i => (
+              <Star key={i} size={15} aria-hidden="true"
+                className={i <= Math.round(product.rating) ? 'text-rating fill-rating' : 'text-border fill-border'}
+              />
+            ))}
+          </span>
+          <span className="font-semibold text-ink">{product.rating.toLocaleString('fr-FR')}</span>
+          <button type="button" onClick={onReviewsClick}
+            className={`text-brand-dark underline-offset-2 hover:underline ${focusRing}`}>
+            {product.reviews.toLocaleString('fr-FR')} avis
+          </button>
+          <span title={`Basé sur ${product.reviews.toLocaleString('fr-FR')} avis`}>
+            <Info size={14} aria-hidden="true" className="text-muted" />
+          </span>
+
+          {product.sold > 0 && (
+            <>
+              <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+              <span className="text-muted">{product.sold.toLocaleString('fr-FR')}+ vendu(s)</span>
+            </>
+          )}
+        </p>
+      )}
+    </header>
   )
 }

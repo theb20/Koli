@@ -1,31 +1,43 @@
 import { Link } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
 import { ShareBar } from './ShareBar'
+import { focusRing } from './ui'
 
 export type BreadcrumbItem = { label: string; to?: string }
 
-export function Breadcrumb({ items, shareUrl, shareTitle }: {
+/**
+ * Fil d'Ariane de la fiche produit, avec les boutons de partage alignés à
+ * droite sur desktop et replacés sous le fil d'Ariane sur mobile.
+ */
+export function Breadcrumb({ items, shareUrl, shareTitle, shareText }: {
   items: BreadcrumbItem[]
   shareUrl: string
   shareTitle: string
+  shareText?: string
 }) {
+  const links = items.filter(i => i.label)
+
   return (
-    <nav className="flex items-center justify-between gap-4 flex-wrap">
-      <ol className="flex items-center gap-1.5 text-xs text-muted flex-wrap min-w-0">
-        {items.map((item, i) => (
-          <li key={i} className="flex items-center gap-1.5 min-w-0">
-            {i > 0 && <ChevronRight size={12} className="shrink-0" />}
-            {item.to ? (
-              <Link to={item.to} className="hover:text-ink transition-colors shrink-0">
-                {item.label}
-              </Link>
-            ) : (
-              <span className="text-ink font-medium truncate max-w-[220px]">{item.label}</span>
-            )}
-          </li>
-        ))}
-      </ol>
-      <ShareBar url={shareUrl} title={shareTitle} />
-    </nav>
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <nav aria-label="Fil d'Ariane" className="min-w-0 text-[12.5px]">
+        <ol className="flex flex-wrap items-center gap-1.5 text-muted">
+          {links.map((item, i) => (
+            <li key={i} className="flex min-w-0 items-center gap-1.5">
+              {item.to ? (
+                <>
+                  <Link to={item.to} className={`underline-offset-2 hover:text-brand-dark hover:underline ${focusRing}`}>
+                    {item.label}
+                  </Link>
+                  <span aria-hidden="true" className="text-border">/</span>
+                </>
+              ) : (
+                <span aria-current="page" className="max-w-[46ch] truncate font-medium text-ink">{item.label}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <ShareBar url={shareUrl} title={shareTitle} text={shareText} />
+    </div>
   )
 }

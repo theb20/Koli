@@ -60,16 +60,12 @@ function App() {
       <AuthProvider>
       <CartProvider>
       <CompareProvider>
-
         {/* Loader plein écran — s'efface automatiquement après 0.9s */}
         <PageLoader duration={900} />
-
         {/* Cookie consent banner */}
         <CookieBanner />
-
         {/* Barre de comparaison flottante */}
         <CompareBar />
-
         <BrowserRouter>
           <ScrollToTop />
           <Suspense fallback={<RouteLoader />}>
@@ -141,7 +137,6 @@ function App() {
           </Routes>
           </Suspense>
         </BrowserRouter>
-
       </CompareProvider>
       </CartProvider>
       </AuthProvider>
