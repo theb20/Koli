@@ -6,11 +6,13 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"merchantgo/internal/config"
 	"merchantgo/internal/geniuspay"
 	"merchantgo/internal/middleware"
+	"merchantgo/internal/models"
 	"merchantgo/internal/services"
 	"merchantgo/internal/utils"
 	"merchantgo/internal/winipayer"
@@ -44,6 +46,12 @@ type createPaymentRequest struct {
 // appelé serveur-à-serveur par backend/ (Node) à la création d'une commande
 // en paiement en ligne — même protection X-API-Key que les autres routes
 // /internal (voir middleware.RequireAdmin).
+//
+// CRÉATION ASYNCHRONE : cette route ne bloque plus en attendant GeniusPay.
+// Elle crée immédiatement un PaymentIntent (state=processing) et le renvoie.
+// Le worker (payment_worker.go) appelle GeniusPay en background. Le client
+// doit poller GET /api/v1/internal/payments/geniuspay/intents/:id jusqu'à
+// obtenir le checkout_url (state=pending) ou un échec (state=failed).
 func (h *PaymentHandler) CreateGeniusPayPayment(c *gin.Context) {
 	var req createPaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -64,10 +72,55 @@ func (h *PaymentHandler) CreateGeniusPayPayment(c *gin.Context) {
 		return
 	}
 
+	// Réponse compatible avec l'ancien contrat + champ id pour le polling.
+	// checkoutUrl/providerRef peuvent être vides si l'intent est encore en
+	// state=processing (le worker n'a pas encore appelé GeniusPay).
+	checkoutURL := any(nil)
+	if intent.CheckoutURL != "" {
+		checkoutURL = intent.CheckoutURL
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"checkoutUrl": intent.CheckoutURL,
+		"id":          intent.ID.String(),
+		"state":       string(intent.State),
+		"checkoutUrl": checkoutURL,
 		"providerRef": intent.ProviderRef,
 	}})
+}
+
+// GetPaymentIntent — GET /api/v1/internal/payments/geniuspay/intents/:id.
+// Sert au polling du navigateur pendant la création asynchrone. Renvoie
+// l'état actuel de l'intent et le checkout_url dès qu'il est disponible.
+func (h *PaymentHandler) GetPaymentIntent(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		middleware.RespondError(c, h.logger, utils.ErrBadRequest("ID invalide", err))
+		return
+	}
+
+	intent, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		middleware.RespondError(c, h.logger, err)
+		return
+	}
+
+	data := gin.H{
+		"id":          intent.ID.String(),
+		"state":       string(intent.State),
+		"checkoutUrl": any(nil),
+	}
+	if intent.CheckoutURL != "" {
+		data["checkoutUrl"] = intent.CheckoutURL
+	}
+	if intent.ProviderRef != "" && intent.State != models.PaymentProcessing {
+		// En state=processing, ProviderRef est le placeholder (ID de
+		// l'intent) — on ne l'expose pas pour éviter de trompre le client.
+		data["providerRef"] = intent.ProviderRef
+	}
+	if intent.ProcessingError != "" {
+		data["errorMessage"] = intent.ProcessingError
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
 // GeniusPayWebhook — POST /api/v1/webhooks/geniuspay. Authentifié par

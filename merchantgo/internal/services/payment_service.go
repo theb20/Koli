@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"merchantgo/internal/backendapi"
@@ -27,6 +28,10 @@ type CreatePaymentInput struct {
 
 type PaymentService interface {
 	CreatePayment(ctx context.Context, in CreatePaymentInput) (*models.PaymentIntent, error)
+	// GetByID renvoie un PaymentIntent par son ID — sert au polling du
+	// navigateur pendant la phase de création asynchrone (state=processing
+	// → pending avec checkout_url, ou failed).
+	GetByID(ctx context.Context, id uuid.UUID) (*models.PaymentIntent, error)
 	// ConfirmPayment revérifie une transaction auprès de WiniPayer (jamais
 	// via le seul contenu du webhook) et, si elle est effectivement payée,
 	// notifie backend/ une seule fois (idempotent via l'état stocké).
@@ -37,6 +42,10 @@ type PaymentService interface {
 	// GeniusPay (manuellement, par un humain sur leur dashboard) doit être
 	// répercuté côté backend. Idempotent comme ConfirmPayment.
 	ConfirmRefund(ctx context.Context, providerRef string) (*models.PaymentIntent, error)
+	// NewGeniusPayClient construit un client GeniusPay configuré. Exposé
+	// publiquement pour que le PaymentWorker (payment_worker.go) puisse
+	// l'utiliser — paymentService implémente GeniusPayClientCreator.
+	NewGeniusPayClient() (GeniusPayPaymentCreator, error)
 }
 
 type paymentService struct {
@@ -83,12 +92,41 @@ func (s *paymentService) geniusPayClient() (*geniuspay.Client, error) {
 	}), nil
 }
 
+// NewGeniusPayClient — implémente GeniusPayClientCreator pour le worker
+// (payment_worker.go). Le worker ne peut pas appeler geniusPayClient()
+// directement car c'est une méthode privée.
+func (s *paymentService) NewGeniusPayClient() (GeniusPayPaymentCreator, error) {
+	return s.geniusPayClient()
+}
+
+// GetByID — sert au polling du navigateur pendant la création asynchrone
+// (state=processing → pending avec checkout_url, ou failed).
+func (s *paymentService) GetByID(ctx context.Context, id uuid.UUID) (*models.PaymentIntent, error) {
+	intent, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, utils.ErrInternal(err)
+	}
+	if intent == nil {
+		return nil, utils.ErrNotFound("Intention de paiement inconnue")
+	}
+	return intent, nil
+}
+
 // CreatePayment est idempotent par commande : tant qu'une tentative est
-// encore en attente pour le même montant, son lien est renvoyé au lieu
-// d'ouvrir une nouvelle transaction GeniusPay. Sans ça, un double envoi
-// créait deux transactions et backend/ ne gardait que la référence de la
-// dernière : un client payant avec le PREMIER lien voyait sa confirmation
-// refusée (« référence incohérente »), commande jamais marquée payée.
+// encore active (processing OU pending) pour le même montant, elle est
+// renvoyée au lieu d'en créer une nouvelle. Sans ça, un double envoi créait
+// deux transactions et backend/ ne gardait que la référence de la dernière :
+// un client payant avec le PREMIER lien voyait sa confirmation refusée
+// (« référence incohérente »), commande jamais marquée payée.
+//
+// CRÉATION ASYNCHRONE : CreatePayment n'appelle PLUS GeniusPay directement.
+// Elle crée immédiatement un PaymentIntent en state=processing (avec
+// ProviderRef = ID de l'intent, placeholder pour la contrainte unique) et le
+// renvoie. Le worker (payment_worker.go) récupère ensuite l'intent et appelle
+// GeniusPay en background pour obtenir le checkout_url, faisant passer l'état
+// à pending (ou failed après maxAttempts). Le navigateur poll GetByID jusqu'à
+// obtenir le checkout_url.
+//
 // Une tentative échouée/annulée n'est pas réutilisée : le client peut relancer.
 //
 // Passerelle active : GeniusPay (WiniPayer retiré — voir winipayerClient,
@@ -99,48 +137,56 @@ func (s *paymentService) CreatePayment(ctx context.Context, in CreatePaymentInpu
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
 
-	existing, err := s.repo.FindPendingByOrderID(ctx, in.OrderID)
+	// Idempotence : une intention active (processing OU pending) pour le
+	// même montant est réutilisée. En mode asynchrone, un intent en
+	// processing (sans checkout_url encore) DOIT être réutilisé : sinon
+	// on créerait un deuxième intent pour la même commande.
+	existing, err := s.repo.FindActiveByOrderID(ctx, in.OrderID)
 	if err != nil {
 		return nil, utils.ErrInternal(err)
 	}
-	if existing != nil && existing.Amount == in.Amount && existing.CheckoutURL != "" {
-		s.logger.Info("paiement déjà initié pour cette commande, lien existant renvoyé",
-			zap.String("orderId", in.OrderID), zap.String("providerRef", existing.ProviderRef))
+	if existing != nil && existing.Amount == in.Amount {
+		s.logger.Info("paiement déjà initié pour cette commande, intention existante renvoyée",
+			zap.String("orderId", in.OrderID),
+			zap.String("state", string(existing.State)),
+			zap.String("intentID", existing.ID.String()))
 		return existing, nil
 	}
 
-	client, err := s.geniusPayClient()
+	// Génération d'un ID dès maintenant pour l'utiliser comme ProviderRef
+	// temporaire (contrainte uniqueIndex sur provider_ref).
+	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, err
-	}
-
-	result, err := client.CreatePayment(ctx, geniuspay.CreatePaymentInput{
-		Amount:      in.Amount,
-		Description: in.Description,
-		// GeniusPay n'a qu'un couple success/error (pas de 3e URL "cancel"
-		// distincte) — les deux pointent de toute façon vers la même page
-		// neutre de vérification côté koili (voir orderPaymentUrl, backend/).
-		SuccessURL: in.ReturnURL,
-		ErrorURL:   in.CancelURL,
-		Metadata:   map[string]any{"order_id": in.OrderID, "order_number": in.OrderNumber},
-	})
-	if err != nil {
-		s.logger.Error("création paiement GeniusPay échouée", zap.Error(err), zap.String("orderId", in.OrderID))
-		return nil, utils.NewAppError(502, "Création du paiement GeniusPay échouée", err)
+		return nil, utils.ErrInternal(fmt.Errorf("génération ID intent: %w", err))
 	}
 
 	intent := &models.PaymentIntent{
+		ID:          id,
 		Provider:    models.ProviderGeniusPay,
-		ProviderRef: result.Reference,
+		ProviderRef: id.String(), // placeholder, remplacé par la vraie ref GeniusPay par le worker
 		OrderID:     in.OrderID,
 		OrderNumber: in.OrderNumber,
 		Amount:      in.Amount,
-		State:       models.PaymentPending,
-		CheckoutURL: result.CheckoutURL,
+		State:       models.PaymentProcessing,
+		ReturnURL:   in.ReturnURL,
+		CancelURL:   in.CancelURL,
 	}
-	if err := s.repo.Create(ctx, intent); err != nil {
+	created, err := s.repo.CreateIfNoActive(ctx, intent)
+	if err != nil {
 		return nil, utils.ErrInternal(fmt.Errorf("enregistrement intention de paiement: %w", err))
 	}
+	intent = created
+	if intent.ID != id {
+		s.logger.Info("paiement déjà initié pour cette commande, intention existante renvoyée",
+			zap.String("orderId", in.OrderID),
+			zap.String("state", string(intent.State)),
+			zap.String("intentID", intent.ID.String()))
+		return intent, nil
+	}
+
+	s.logger.Info("intention de paiement créée (traitement asynchrone)",
+		zap.String("orderId", in.OrderID),
+		zap.String("intentID", intent.ID.String()))
 	return intent, nil
 }
 

@@ -93,6 +93,16 @@ type Config struct {
 	// est redirigé après paiement, voir subscription_billing_service.go).
 	// Vide en dev : repli sur https://me.skignas.com codé en dur.
 	MerchantFrontendURL string
+
+	// Worker de création de paiement GeniusPay asynchrone — voir
+	// services/payment_worker.go. La création d'un paiement ne bloque plus
+	// la requête HTTP : un intent est créé en state=processing, et le
+	// worker récupère les jobs éligibles pour appeler GeniusPay en
+	// background.
+	PaymentWorkerInterval     int // secondes entre chaque scan de jobs (défaut 2)
+	PaymentWorkerMaxAttempts  int // tentatives max avant failed définitif (défaut 8)
+	PaymentWorkerLockDuration int // secondes avant qu'un verrou soit considéré abandonné (défaut 120)
+	PaymentWorkerBaseBackoff  int // secondes de base pour le backoff exponentiel (défaut 5)
 }
 
 // WinipayerCredentials renvoie le triplet (merchant_apply, merchant_token,
@@ -206,6 +216,10 @@ func Load() (*Config, error) {
 	v.SetDefault("GENIUSPAY_FIXED_FEE", 100)
 	v.SetDefault("GENIUSPAY_FEE_RATE", 1.0)
 	v.SetDefault("PUBLIC_URL", "http://localhost:8080")
+	v.SetDefault("PAYMENT_WORKER_INTERVAL", 2)
+	v.SetDefault("PAYMENT_WORKER_MAX_ATTEMPTS", 8)
+	v.SetDefault("PAYMENT_WORKER_LOCK_DURATION", 120)
+	v.SetDefault("PAYMENT_WORKER_BASE_BACKOFF", 5)
 
 	// .env optionnel — en production (Railway), les variables sont déjà
 	// injectées dans l'environnement, pas de fichier à lire.
@@ -234,7 +248,7 @@ func Load() (*Config, error) {
 		WinipayerMerchantTokenProd: v.GetString("WINIPAYER_MERCHANT_TOKEN_PROD"),
 		WinipayerPrivateKeyProd:    v.GetString("WINIPAYER_PRIVATE_KEY_PROD"),
 
-		GeniusPayEnv:           strings.TrimSpace(v.GetString("GENIUSPAY_ENV")),
+		GeniusPayEnv: strings.TrimSpace(v.GetString("GENIUSPAY_ENV")),
 		// TrimSpace : un espace/retour à la ligne parasite dans une variable
 		// Railway suffit à faire répondre INVALID_API_KEY (401) à GeniusPay,
 		// puisque l'en-tête X-API-Key est transmis tel quel. On nettoie donc
@@ -253,6 +267,11 @@ func Load() (*Config, error) {
 		BackendURL:               v.GetString("KOLI_BACKEND_URL"),
 		MerchantgoCallbackSecret: v.GetString("MERCHANTGO_CALLBACK_SECRET"),
 		MerchantFrontendURL:      v.GetString("MERCHANT_FRONTEND_URL"),
+
+		PaymentWorkerInterval:     v.GetInt("PAYMENT_WORKER_INTERVAL"),
+		PaymentWorkerMaxAttempts:  v.GetInt("PAYMENT_WORKER_MAX_ATTEMPTS"),
+		PaymentWorkerLockDuration: v.GetInt("PAYMENT_WORKER_LOCK_DURATION"),
+		PaymentWorkerBaseBackoff:  v.GetInt("PAYMENT_WORKER_BASE_BACKOFF"),
 	}
 
 	if raw := v.GetString("ALLOWED_ORIGINS"); raw != "" {

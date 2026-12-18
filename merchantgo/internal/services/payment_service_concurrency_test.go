@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"merchantgo/internal/config"
@@ -41,13 +42,41 @@ func (f *concurrentFakeRepo) Create(_ context.Context, p *models.PaymentIntent) 
 	f.mu.Unlock()
 	return nil
 }
-func (f *concurrentFakeRepo) FindByProviderRef(context.Context, string) (*models.PaymentIntent, error) {
-	return nil, nil
+func (f *concurrentFakeRepo) CreateIfNoActive(_ context.Context, p *models.PaymentIntent) (*models.PaymentIntent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if existing := f.pendingByOrder[p.OrderID]; existing != nil && existing.Amount == p.Amount &&
+		(existing.State == models.PaymentProcessing || existing.State == models.PaymentPending) {
+		return existing, nil
+	}
+	atomic.AddInt32(&f.createCalls, 1)
+	f.pendingByOrder[p.OrderID] = p
+	return p, nil
 }
 func (f *concurrentFakeRepo) FindPendingByOrderID(_ context.Context, orderID string) (*models.PaymentIntent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.pendingByOrder[orderID], nil
+}
+func (f *concurrentFakeRepo) FindByID(context.Context, uuid.UUID) (*models.PaymentIntent, error) {
+	return nil, nil
+}
+func (f *concurrentFakeRepo) FindActiveByOrderID(_ context.Context, orderID string) (*models.PaymentIntent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pendingByOrder[orderID], nil
+}
+func (f *concurrentFakeRepo) FindByProviderRef(context.Context, string) (*models.PaymentIntent, error) {
+	return nil, nil
+}
+func (f *concurrentFakeRepo) ClaimNextForProcessing(context.Context, string, time.Time) (*models.PaymentIntent, error) {
+	return nil, nil
+}
+func (f *concurrentFakeRepo) CompleteProcessing(context.Context, uuid.UUID, string, string) error {
+	return nil
+}
+func (f *concurrentFakeRepo) FailProcessing(context.Context, uuid.UUID, string, time.Time, int) error {
+	return nil
 }
 func (f *concurrentFakeRepo) Update(context.Context, *models.PaymentIntent) error { return nil }
 
@@ -71,22 +100,11 @@ func fakeGeniusPayServer(delay time.Duration, calls *int32) *httptest.Server {
 }
 
 // TestCreatePaymentSameOrderConcurrentIsSerialized — N requêtes simultanées
-// pour LA MÊME commande (double-clic, ou double webhook retry côté client)
-// ne doivent produire qu'UN seul appel GeniusPay et UNE seule ligne
-// PaymentIntent — sans ça, un client verrait deux liens de paiement
-// différents pour la même commande (voir doctrine en tête de CreatePayment).
+// pour LA MÊME commande ne doivent produire qu'une seule ligne PaymentIntent.
+// Le provider est appelé plus tard par le worker, jamais pendant cette requête.
 func TestCreatePaymentSameOrderConcurrentIsSerialized(t *testing.T) {
-	var geniusPayCalls int32
-	server := fakeGeniusPayServer(20*time.Millisecond, &geniusPayCalls)
-	defer server.Close()
-
 	repo := newConcurrentFakeRepo()
-	cfg := &config.Config{
-		GeniusPayEnv:           "sandbox",
-		GeniusPayAPIKeySandbox: "k",
-		GeniusPaySecretSandbox: "s",
-		GeniusPayBaseURL:       server.URL,
-	}
+	cfg := &config.Config{}
 	svc := NewPaymentService(repo, cfg, nil, zap.NewNop())
 
 	const n = 20
@@ -118,9 +136,6 @@ func TestCreatePaymentSameOrderConcurrentIsSerialized(t *testing.T) {
 			t.Fatalf("goroutine %d a reçu une référence différente (%s vs %s) — deux paiements créés pour la même commande", i, ref, refs[0])
 		}
 	}
-	if got := atomic.LoadInt32(&geniusPayCalls); got != 1 {
-		t.Fatalf("attendu exactement 1 appel GeniusPay pour %d requêtes concurrentes sur la même commande, got %d", n, got)
-	}
 	if got := atomic.LoadInt32(&repo.createCalls); got != 1 {
 		t.Fatalf("attendu exactement 1 PaymentIntent créé, got %d", got)
 	}
@@ -135,17 +150,8 @@ func TestCreatePaymentDifferentOrdersRunInParallel(t *testing.T) {
 	const n = 15
 	const delay = 40 * time.Millisecond
 
-	var geniusPayCalls int32
-	server := fakeGeniusPayServer(delay, &geniusPayCalls)
-	defer server.Close()
-
 	repo := newConcurrentFakeRepo()
-	cfg := &config.Config{
-		GeniusPayEnv:           "sandbox",
-		GeniusPayAPIKeySandbox: "k",
-		GeniusPaySecretSandbox: "s",
-		GeniusPayBaseURL:       server.URL,
-	}
+	cfg := &config.Config{}
 	svc := NewPaymentService(repo, cfg, nil, zap.NewNop())
 
 	var wg sync.WaitGroup
@@ -168,9 +174,6 @@ func TestCreatePaymentDifferentOrdersRunInParallel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("commande %d: erreur inattendue: %v", i, err)
 		}
-	}
-	if got := atomic.LoadInt32(&geniusPayCalls); got != n {
-		t.Fatalf("attendu %d appels GeniusPay (un par commande distincte), got %d", n, got)
 	}
 	if got := atomic.LoadInt32(&repo.createCalls); got != n {
 		t.Fatalf("attendu %d PaymentIntent créés, got %d", n, got)

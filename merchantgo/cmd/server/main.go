@@ -121,6 +121,23 @@ func main() {
 	paymentRepo := repository.NewPaymentRepository(db)
 	paymentService := services.NewPaymentService(paymentRepo, cfg, backendClient, logger)
 
+	// Worker de création de paiement GeniusPay asynchrone : traite les
+	// PaymentIntent en state=processing en background. Voir
+	// services/payment_worker.go.
+	paymentWorker := services.NewPaymentWorker(
+		paymentRepo,
+		paymentService, // implémente GeniusPayClientCreator (NewGeniusPayClient)
+		logger,
+		time.Duration(cfg.PaymentWorkerInterval)*time.Second,
+		cfg.PaymentWorkerMaxAttempts,
+		time.Duration(cfg.PaymentWorkerLockDuration)*time.Second,
+		time.Duration(cfg.PaymentWorkerBaseBackoff)*time.Second,
+	)
+	// Contexte dédié au worker : annulé à l'arrêt du serveur pour une
+	// fermeture propre (le worker termine le job en cours puis sort).
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	go paymentWorker.Run(workerCtx)
+
 	subscriptionInvoiceRepo := repository.NewSubscriptionInvoiceRepository(db)
 	subscriptionBillingService := services.NewSubscriptionBillingService(subscriptionInvoiceRepo, billingRepo, cfg, backendClient, logger)
 	subscriptionInvoiceHandler := handlers.NewSubscriptionInvoiceHandler(subscriptionBillingService, logger)
@@ -147,12 +164,12 @@ func main() {
 	}()
 
 	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      router,
-		ReadTimeout:  30 * time.Second,
-		// WriteTimeout > httpTimeout du client GeniusPay (60s), sinon le
-		// serveur coupe la connexion avant que GeniusPay n'ait répondu.
-		WriteTimeout: 90 * time.Second,
+		Addr:        ":" + cfg.Port,
+		Handler:     router,
+		ReadTimeout: 30 * time.Second,
+		// La création de paiement est asynchrone : la réponse HTTP reste
+		// courte et ne doit pas attendre les 60 secondes du provider.
+		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
 
@@ -168,6 +185,9 @@ func main() {
 	<-ctx.Done()
 
 	logger.Info("arrêt en cours...")
+	// On annule d'abord le worker pour qu'il termine le job en cours et
+	// s'arrête proprement, avant d'éteindre le serveur HTTP.
+	workerCancel()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

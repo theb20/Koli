@@ -3,6 +3,9 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"go.uber.org/zap"
 
@@ -20,11 +23,38 @@ func (f *fakePaymentRepo) Create(context.Context, *models.PaymentIntent) error {
 	f.created++
 	return nil
 }
+func (f *fakePaymentRepo) CreateIfNoActive(_ context.Context, p *models.PaymentIntent) (*models.PaymentIntent, error) {
+	if f.pending != nil && (f.pending.State == models.PaymentProcessing || f.pending.State == models.PaymentPending) && f.pending.Amount == p.Amount {
+		return f.pending, nil
+	}
+	f.created++
+	f.pending = p
+	p.State = models.PaymentProcessing
+	return p, nil
+}
 func (f *fakePaymentRepo) FindByProviderRef(_ context.Context, ref string) (*models.PaymentIntent, error) {
 	return f.byRef[ref], nil
 }
 func (f *fakePaymentRepo) FindPendingByOrderID(context.Context, string) (*models.PaymentIntent, error) {
 	return f.pending, nil
+}
+func (f *fakePaymentRepo) FindByID(context.Context, uuid.UUID) (*models.PaymentIntent, error) {
+	return nil, nil
+}
+func (f *fakePaymentRepo) FindActiveByOrderID(context.Context, string) (*models.PaymentIntent, error) {
+	if f.pending != nil && (f.pending.State == models.PaymentProcessing || f.pending.State == models.PaymentPending) {
+		return f.pending, nil
+	}
+	return nil, nil
+}
+func (f *fakePaymentRepo) ClaimNextForProcessing(context.Context, string, time.Time) (*models.PaymentIntent, error) {
+	return nil, nil
+}
+func (f *fakePaymentRepo) CompleteProcessing(context.Context, uuid.UUID, string, string) error {
+	return nil
+}
+func (f *fakePaymentRepo) FailProcessing(context.Context, uuid.UUID, string, time.Time, int) error {
+	return nil
 }
 func (f *fakePaymentRepo) Update(context.Context, *models.PaymentIntent) error { return nil }
 
@@ -41,12 +71,17 @@ func TestCreatePaymentReusesPendingIntent(t *testing.T) {
 	}
 }
 
-// Montant différent (commande modifiée) → nouvelle tentative, pas le vieux lien.
+// Montant différent (commande modifiée) → nouvelle intention processing,
+// sans réutiliser le lien de l'ancien montant.
 func TestCreatePaymentNewIntentWhenAmountDiffers(t *testing.T) {
 	repo := &fakePaymentRepo{pending: &models.PaymentIntent{OrderID: "o1", Amount: 5000, CheckoutURL: "https://pay/1"}}
 	svc := NewPaymentService(repo, &config.Config{}, nil, zap.NewNop())
-	if _, err := svc.CreatePayment(context.Background(), CreatePaymentInput{OrderID: "o1", Amount: 10000}); err == nil {
-		t.Fatal("GeniusPay non configuré : une nouvelle création devait être tentée (et échouer ici)")
+	got, err := svc.CreatePayment(context.Background(), CreatePaymentInput{OrderID: "o1", Amount: 10000})
+	if err != nil {
+		t.Fatalf("la création asynchrone ne doit pas appeler GeniusPay: %v", err)
+	}
+	if got.State != models.PaymentProcessing || got.Amount != 10000 {
+		t.Fatalf("nouvelle intention attendue: got=%+v", got)
 	}
 }
 

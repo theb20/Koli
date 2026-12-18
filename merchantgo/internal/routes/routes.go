@@ -145,6 +145,9 @@ func Setup(
 			// les transactions encore en attente au moment de la bascule.
 			internal.POST("/payments/winipayer/:providerRef/refresh", paymentHandler.RefreshWinipayerPayment)
 			internal.POST("/payments/geniuspay/create", paymentHandler.CreateGeniusPayPayment)
+			// Polling d'un PaymentIntent pendant la création asynchrone
+			// (state=processing → pending avec checkout_url, ou failed).
+			internal.GET("/payments/geniuspay/intents/:id", paymentHandler.GetPaymentIntent)
 			internal.POST("/payments/geniuspay/:providerRef/refresh", paymentHandler.RefreshGeniusPayPayment)
 		}
 
