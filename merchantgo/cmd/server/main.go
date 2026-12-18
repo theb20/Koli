@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -41,6 +42,26 @@ func main() {
 	}
 	if cfg.DiditWebhookSecret == "" {
 		logger.Warn("DIDIT_WEBHOOK_SECRET absent — tous les webhooks Didit seront rejetés")
+	}
+
+	// Diagnostic GeniusPay : sans ça, un 401 INVALID_API_KEY reste une
+	// énigme (clé fausse ? mauvais env ? espace parasite ?). On logue
+	// l'environnement actif et la cohérence du préfixe de clé — JAMAIS la
+	// valeur de la clé elle-même.
+	if cfg.GeniusPayConfigured() {
+		matches, expected := cfg.GeniusPayEnvMatchesKey()
+		if !matches {
+			logger.Error("⚠️ GeniusPay : préfixe de clé incohérent avec l'environnement",
+				zap.String("env", cfg.GeniusPayEnv),
+				zap.String("prefix_attendu", expected),
+				zap.String("conseil", "vérifiez que la clé dans GENIUSPAY_API_KEY_"+strings.ToUpper(cfg.GeniusPayEnv)+" commence bien par "+expected),
+			)
+		} else {
+			logger.Info("GeniusPay configuré", zap.String("env", cfg.GeniusPayEnv))
+		}
+	} else {
+		logger.Warn("GeniusPay non configuré — paiements en ligne indisponibles",
+			zap.String("env_attendu", cfg.GeniusPayEnv))
 	}
 
 	db, err := database.Connect(cfg.DatabaseURL, cfg.IsProduction())

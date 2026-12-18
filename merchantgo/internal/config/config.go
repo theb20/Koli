@@ -129,6 +129,28 @@ func (c *Config) GeniusPayConfigured() bool {
 	return key != "" && secret != ""
 }
 
+// GeniusPayKeyPrefixExpected renvoie le préfixe de clé attendu pour
+// l'environnement actif : "pk_live_" en live, "pk_sandbox_" en sandbox.
+// Sert à détecter une inversion de clés (clé sandbox dans la variable live
+// ou l'inverse) qui provoquerait un 401 INVALID_API_KEY côté GeniusPay.
+func (c *Config) GeniusPayKeyPrefixExpected() string {
+	if c.GeniusPayEnv == "live" {
+		return "pk_live_"
+	}
+	return "pk_sandbox_"
+}
+
+// GeniusPayEnvMatchesKey indique si le préfixe de la clé active correspond
+// bien à l'environnement configuré. Renvoie (false, "") si la clé est vide.
+func (c *Config) GeniusPayEnvMatchesKey() (bool, string) {
+	key, _ := c.GeniusPayCredentials()
+	if key == "" {
+		return false, ""
+	}
+	expected := c.GeniusPayKeyPrefixExpected()
+	return strings.HasPrefix(key, expected), expected
+}
+
 // GeniusPayFeeAmount calcule les frais réels que GeniusPay prélève sur un
 // encaissement de `amount` FCFA — reproduit la formule observée dans le
 // dashboard GeniusPay (Transactions) : frais passerelle (%, arrondi), puis
@@ -212,13 +234,17 @@ func Load() (*Config, error) {
 		WinipayerMerchantTokenProd: v.GetString("WINIPAYER_MERCHANT_TOKEN_PROD"),
 		WinipayerPrivateKeyProd:    v.GetString("WINIPAYER_PRIVATE_KEY_PROD"),
 
-		GeniusPayEnv:           v.GetString("GENIUSPAY_ENV"),
-		GeniusPayAPIKeySandbox: v.GetString("GENIUSPAY_API_KEY_SANDBOX"),
-		GeniusPaySecretSandbox: v.GetString("GENIUSPAY_API_SECRET_SANDBOX"),
-		GeniusPayAPIKeyLive:    v.GetString("GENIUSPAY_API_KEY_LIVE"),
-		GeniusPaySecretLive:    v.GetString("GENIUSPAY_API_SECRET_LIVE"),
-		GeniusPayWebhookSecret: v.GetString("GENIUSPAY_WEBHOOK_SECRET"),
-		GeniusPayBaseURL:       v.GetString("GENIUSPAY_BASE_URL"),
+		GeniusPayEnv:           strings.TrimSpace(v.GetString("GENIUSPAY_ENV")),
+		// TrimSpace : un espace/retour à la ligne parasite dans une variable
+		// Railway suffit à faire répondre INVALID_API_KEY (401) à GeniusPay,
+		// puisque l'en-tête X-API-Key est transmis tel quel. On nettoie donc
+		// systématiquement les clés à la lecture.
+		GeniusPayAPIKeySandbox: strings.TrimSpace(v.GetString("GENIUSPAY_API_KEY_SANDBOX")),
+		GeniusPaySecretSandbox: strings.TrimSpace(v.GetString("GENIUSPAY_API_SECRET_SANDBOX")),
+		GeniusPayAPIKeyLive:    strings.TrimSpace(v.GetString("GENIUSPAY_API_KEY_LIVE")),
+		GeniusPaySecretLive:    strings.TrimSpace(v.GetString("GENIUSPAY_API_SECRET_LIVE")),
+		GeniusPayWebhookSecret: strings.TrimSpace(v.GetString("GENIUSPAY_WEBHOOK_SECRET")),
+		GeniusPayBaseURL:       strings.TrimSpace(v.GetString("GENIUSPAY_BASE_URL")),
 
 		GeniusPayGatewayFeeRate: v.GetFloat64("GENIUSPAY_GATEWAY_FEE_RATE"),
 		GeniusPayFixedFee:       v.GetInt("GENIUSPAY_FIXED_FEE"),
