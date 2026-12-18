@@ -46,8 +46,15 @@ func NewSettlementRepository(db *gorm.DB) SettlementRepository {
 
 func (r *gormSettlementRepository) AggregateByUser(ctx context.Context, periodStart, periodEnd time.Time) ([]SettlementPeriodTotal, error) {
 	var totals []SettlementPeriodTotal
+	// La colonne s'appelle genius_pay_fee_amount, PAS geniuspay_fee_amount :
+	// AutoMigrate la crée depuis le nom du champ Go (GeniusPayFeeAmount), que
+	// la convention GORM découpe en genius_pay_fee_amount — le tag json du
+	// modèle ("geniuspay_fee_amount") ne nomme que la sortie API. Le mauvais
+	// nom faisait échouer tout le règlement mensuel (42703). L'alias doit
+	// suivre la même convention, sinon la valeur ne se mappe pas sur
+	// SettlementPeriodTotal.GeniusPayFeeAmount et resterait à 0 en silence.
 	err := r.db.WithContext(ctx).Model(&models.WalletTransaction{}).
-		Select("user_id, COALESCE(SUM(gross_amount),0) as gross_amount, COALESCE(SUM(commission_amount),0) as commission_amount, COALESCE(SUM(net_amount),0) as net_amount, COUNT(*) as transaction_count, COALESCE(SUM(geniuspay_fee_amount),0) as geniuspay_fee_amount").
+		Select("user_id, COALESCE(SUM(gross_amount),0) as gross_amount, COALESCE(SUM(commission_amount),0) as commission_amount, COALESCE(SUM(net_amount),0) as net_amount, COUNT(*) as transaction_count, COALESCE(SUM(genius_pay_fee_amount),0) as genius_pay_fee_amount").
 		Where("created_at >= ? AND created_at < ?", periodStart, periodEnd).
 		Group("user_id").
 		Scan(&totals).Error
