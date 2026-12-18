@@ -149,10 +149,59 @@ export function createGeniusPayPayment(input: {
   returnUrl: string
   cancelUrl: string
 }) {
-  return merchantgoRequest<{ success: boolean; data: { checkoutUrl: string; providerRef: string } }>(
+  return merchantgoRequest<{ success: boolean; data: GeniusPayIntent }>(
     `/api/v1/internal/payments/geniuspay/create`,
     { method: 'POST', body: input },
   )
+}
+
+/**
+ * Création ASYNCHRONE côté merchantgo : /create renvoie tout de suite un
+ * intent (state=processing, checkoutUrl=null) ; un worker appelle GeniusPay
+ * en arrière-plan (parfois 15-25 s). Cet état se relit via cette route.
+ */
+export type GeniusPayIntent = {
+  id: string
+  state: 'processing' | 'pending' | 'success' | 'failed' | 'cancelled' | string
+  checkoutUrl: string | null
+  providerRef?: string
+  errorMessage?: string
+}
+
+export function getGeniusPayIntent(intentId: string) {
+  return merchantgoRequest<{ success: boolean; data: GeniusPayIntent }>(
+    `/api/v1/internal/payments/geniuspay/intents/${encodeURIComponent(intentId)}`,
+  )
+}
+
+/**
+ * Crée le paiement puis attend que le worker de merchantgo ait obtenu le
+ * checkoutUrl de GeniusPay (polling), jusqu'à `timeoutMs`. Renvoie
+ * { checkoutUrl, providerRef } comme avant l'asynchrone, donc les appelants
+ * n'ont pas à changer. Lève une erreur si l'intent échoue ou expire.
+ */
+export async function createGeniusPayPaymentAndWait(
+  input: Parameters<typeof createGeniusPayPayment>[0],
+  opts: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<{ checkoutUrl: string; providerRef: string }> {
+  const timeoutMs = opts.timeoutMs ?? 60_000
+  const intervalMs = opts.intervalMs ?? 1_500
+  const deadline = Date.now() + timeoutMs
+
+  let intent = (await createGeniusPayPayment(input)).data
+  for (;;) {
+    if (intent.checkoutUrl && intent.providerRef) {
+      return { checkoutUrl: intent.checkoutUrl, providerRef: intent.providerRef }
+    }
+    if (intent.state === 'failed' || intent.state === 'cancelled') {
+      throw new MerchantgoError(intent.errorMessage ?? `Paiement GeniusPay ${intent.state}`, 502)
+    }
+    if (Date.now() >= deadline) {
+      throw new MerchantgoError('Délai dépassé en attendant le lien de paiement GeniusPay', 504)
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+    intent = (await getGeniusPayIntent(intent.id)).data
+  }
 }
 
 /**
