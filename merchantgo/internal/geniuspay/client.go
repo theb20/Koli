@@ -46,7 +46,13 @@ const (
 	// par la documentation publique (geniuspay.ci/docs/api). Overridable
 	// via Config.GeniusPayBaseURL.
 	DefaultBaseURL = "https://geniuspay.ci/api/v1/merchant"
-	httpTimeout    = 15 * time.Second
+	// httpTimeout — CONTOURNEMENT TEMPORAIRE : passé de 15s à 60s car
+	// GeniusPay met parfois plus de 15s à répondre sur /payments, ce qui
+	// faisait échouer la création de paiement par timeout client. À terme,
+	// la création de paiement doit être déportée en tâche asynchrone pour
+	// ne pas bloquer l'utilisateur côté navigateur (voir TODO dans
+	// payment_service.go).
+	httpTimeout = 60 * time.Second
 )
 
 // Credentials — jeu de clés d'un environnement (sandbox OU live), jamais

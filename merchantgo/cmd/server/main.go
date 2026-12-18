@@ -150,7 +150,9 @@ func main() {
 		Addr:         ":" + cfg.Port,
 		Handler:      router,
 		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		// WriteTimeout > httpTimeout du client GeniusPay (60s), sinon le
+		// serveur coupe la connexion avant que GeniusPay n'ait répondu.
+		WriteTimeout: 90 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
 
