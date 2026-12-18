@@ -42,10 +42,10 @@ import (
 )
 
 const (
-	// DefaultBaseURL — voir le commentaire de package : la seule valeur
-	// corroborée par plusieurs sources officielles (dashboard, placeholder
-	// de l'outil de test). Overridable via Config.GeniusPayBaseURL.
-	DefaultBaseURL = "https://pay.genius.ci/api/v1/merchant"
+	// DefaultBaseURL — URL officielle de l'API marchand GeniusPay, confirmée
+	// par la documentation publique (geniuspay.ci/docs/api). Overridable
+	// via Config.GeniusPayBaseURL.
+	DefaultBaseURL = "https://geniuspay.ci/api/v1/merchant"
 	httpTimeout    = 15 * time.Second
 )
 
