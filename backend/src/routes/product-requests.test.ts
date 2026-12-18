@@ -10,7 +10,7 @@ const refreshGeniusPayMock     = vi.fn()
 const refreshWinipayerMock     = vi.fn() // legacy — commandes encore suivies par WiniPayer au moment de la bascule
 vi.mock('../lib/merchantgo', () => ({
   isMerchantgoConfigured:  () => true,
-  createGeniusPayPayment:  (...a: unknown[]) => createPaymentMock(...a),
+  createGeniusPayPaymentAndWait:  (...a: unknown[]) => createPaymentMock(...a),
   refreshGeniusPayPayment: (...a: unknown[]) => refreshGeniusPayMock(...a),
   refreshWinipayerPayment: (...a: unknown[]) => refreshWinipayerMock(...a),
 }))
@@ -93,7 +93,7 @@ describe('Devis de sourcing — acceptation / paiement', () => {
       order: { create: txOrderCreate },
       productRequest: { update: txRequestUpdate },
     })) as never)
-    createPaymentMock.mockResolvedValue({ data: { checkoutUrl: 'https://pay.example/x', providerRef: 'ref1' } })
+    createPaymentMock.mockResolvedValue({ checkoutUrl: 'https://pay.example/x', providerRef: 'ref1' })
 
     const res = await request(buildApp()).post(`/api/product-requests/quote/${TOKEN}/accept`)
 
@@ -139,7 +139,7 @@ describe('Devis de sourcing — acceptation / paiement', () => {
     const accepted = quote({ status: 'accepted', orderId: 'ord1', order: pendingOrder, quoteExpiresAt: new Date(Date.now() - DAY) })
     prismaMock.productRequest.findUnique.mockResolvedValue(accepted as never)
     refreshGeniusPayMock.mockResolvedValue({ data: { state: 'pending' } })
-    createPaymentMock.mockResolvedValue({ data: { checkoutUrl: 'https://pay.example/y', providerRef: 'ref2' } })
+    createPaymentMock.mockResolvedValue({ checkoutUrl: 'https://pay.example/y', providerRef: 'ref2' })
 
     const res = await request(buildApp()).post(`/api/product-requests/quote/${TOKEN}/accept`)
 

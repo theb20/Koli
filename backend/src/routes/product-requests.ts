@@ -11,7 +11,7 @@ import { uploadToStockgo } from '../lib/stockgo'
 import { toWebp } from '../lib/imageProcessing'
 import { logger } from '../lib/logger'
 import { scanFiles } from '../lib/virusScan'
-import { isMerchantgoConfigured, createGeniusPayPayment, refreshGeniusPayPayment, refreshWinipayerPayment } from '../lib/merchantgo'
+import { isMerchantgoConfigured, createGeniusPayPaymentAndWait, refreshGeniusPayPayment, refreshWinipayerPayment } from '../lib/merchantgo'
 import { applyOrderStatusChange } from './orders'
 import { getVatRatePercent } from '../lib/finance/vat'
 import { sendSms } from '../lib/sms/zavu'
@@ -423,7 +423,7 @@ router.post('/quote/:token/accept', validateParams(zQuoteToken), async (req, res
     }
 
     try {
-      const payment = await createGeniusPayPayment({
+      const payment = await createGeniusPayPaymentAndWait({
         orderId:     order.id,
         orderNumber: order.orderNumber,
         amount:      order.total,
@@ -433,8 +433,8 @@ router.post('/quote/:token/accept', validateParams(zQuoteToken), async (req, res
         returnUrl:   `${quoteUrl(req.params['token']!)}?retour=1`,
         cancelUrl:   `${quoteUrl(req.params['token']!)}?retour=1`,
       })
-      await prisma.order.update({ where: { id: order.id }, data: { geniusPayRef: payment.data.providerRef } })
-      res.json({ success: true, data: { paymentUrl: payment.data.checkoutUrl, orderNumber: order.orderNumber } })
+      await prisma.order.update({ where: { id: order.id }, data: { geniusPayRef: payment.providerRef } })
+      res.json({ success: true, data: { paymentUrl: payment.checkoutUrl, orderNumber: order.orderNumber } })
     } catch (err) {
       logger.error('[quote accept] échec création paiement GeniusPay', order.orderNumber, err)
       res.status(502).json({ success: false, message: "Le paiement n'a pas pu être initié. Réessayez dans un instant." })

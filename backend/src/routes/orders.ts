@@ -16,7 +16,7 @@ import { requestOrderReview } from '../lib/orderReview'
 import { getLoyaltySettings } from './loyalty'
 import { quoteShipping } from '../lib/delivery'
 import { checkLowStockAndAlert } from '../lib/lowStockAlert'
-import { createGeniusPayPayment, isMerchantgoConfigured, refreshGeniusPayPayment, refreshWinipayerPayment } from '../lib/merchantgo'
+import { createGeniusPayPaymentAndWait, isMerchantgoConfigured, refreshGeniusPayPayment, refreshWinipayerPayment } from '../lib/merchantgo'
 import type { Request, Response } from 'express'
 import type { Order } from '@prisma/client'
 
@@ -123,7 +123,7 @@ async function orderPaymentUrl(order: { id: string; orderNumber: string; total: 
   if (!isMerchantgoConfigured()) return undefined
   try {
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173'
-    const payment = await createGeniusPayPayment({
+    const payment = await createGeniusPayPaymentAndWait({
       orderId:     order.id,
       orderNumber: order.orderNumber,
       amount:      order.total,
@@ -135,8 +135,8 @@ async function orderPaymentUrl(order: { id: string; orderNumber: string; total: 
       returnUrl:   `${frontendUrl}/paiement/verification/${order.orderNumber}`,
       cancelUrl:   `${frontendUrl}/paiement/verification/${order.orderNumber}`,
     })
-    await prisma.order.update({ where: { id: order.id }, data: { geniusPayRef: payment.data.providerRef } })
-    return payment.data.checkoutUrl
+    await prisma.order.update({ where: { id: order.id }, data: { geniusPayRef: payment.providerRef } })
+    return payment.checkoutUrl
   } catch (err) {
     logger.error('[orders] échec création paiement GeniusPay', order.orderNumber, err)
     return undefined
